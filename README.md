@@ -317,6 +317,22 @@ poste domain:dkim <домен>          # селектор и TXT
 Ограничения на объём: один IP на все домены, он же общий с хостингом панели. Лимит 200 писем/час из
 `/etc/exim4/domains/labpechatey.ru/limits` относится к AUTH-ящику и на IP-доверие не распространяется.
 
+### Алерты Kuma в Telegram: прокси, а не MTProxy
+
+С этого VPS `api.telegram.org` недоступен (таймаут), а свой `mtg` на `tg.send2me.ru` тут не помощник:
+MTProxy — это MTProto для клиентов Telegram, Bot API ходит обычным HTTPS. Поэтому:
+
+- на боксе Aeza (`82.148.245.97`) стоит `tinyproxy` на 8888, `Allow 135.106.219.145`,
+  в Hestia-firewall — ACCEPT 8888 только с нашего IP;
+- Kuma получает `NOTIFICATION_PROXY=http://82.148.245.97:8888` (переменная читается в
+  `notification-provider.js` → `HttpsProxyAgent`), значение в `/opt/mailstack/.env`, строка — в
+  `compose/40-kuma.yml`;
+- в `tinyproxy.conf` обязателен `Bind 82.148.245.97`: без него tinyproxy уходит в IPv6 (первая
+  AAAA-запись `api.telegram.org`) и висит, хотя `curl` с того же хоста отвечает 302.
+
+Перезапуск: `docker compose --env-file .env -f compose/10-npm.yml … -f compose/40-kuma.yml up -d uptime-kuma`
+(без `--env-file` compose ищет `.env` рядом с первым `-f`, т.е. в `compose/`, и падает на `${MAIL_HOSTNAME}`).
+
 ## Требования
 
 Сервер: Ubuntu 22.04/24.04 или Debian 12/13, x86_64 или arm64, от 2 GB RAM (RAM + swap), от 10 GB свободного диска, полноценная виртуализация (KVM).

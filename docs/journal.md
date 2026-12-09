@@ -1929,5 +1929,35 @@ relay_from_hosts`, `smtp_routes` в poste стал `*:mail.labpechatey.ru;587` �
 Если клиентский домен уйдёт, понадобится своё имя (`relay.send2me.ru` или подобное)
 и отдельный сертификат на боксе.
 
+## Алерты в Telegram через прокси
+
+С этого VPS (Selectel) `api.telegram.org` не открывается вообще: `curl` даёт `000` за
+8 с таймаута. Проверка `getent hosts` показала, что первым в DNS идёт IPv6-адрес —
+он и висит, но IPv4-адреса тоже не отвечают, так что дело не в маршруте, а в
+блокировке.
+
+Сначала показалось, что выручит свой MTProxy (`tg.send2me.ru`, `mtg` на 443): адрес и
+секрет есть. Но MTProxy — это MTProto **для клиентов Telegram**; Kuma шлёт в Bot API
+обычный HTTPS (`api.telegram.org/bot<token>/sendMessage`), и MTProxy такие запросы не
+обслуживает в принципе. Нужен HTTP/SOCKS-прокси.
+
+Сделали так:
+
+- на боксе с Aeza (`82.148.245.97`, оттуда Telegram открывается — 302 за 0.36 с)
+  поставлен `tinyproxy` на 8888, `Allow 135.106.219.145` (только наш VPS),
+  в Hestia-firewall добавлено правило ACCEPT 8888 с этого IP;
+- в `40-kuma.yml` добавлен `NOTIFICATION_PROXY=http://82.148.245.97:8888`
+  (Kuma сама читает эту переменную в `notification-provider.js` и заворачивает
+  запросы в `HttpsProxyAgent`), значение в `.env`;
+- канал «Telegram (резерв)» снова включён.
+
+Грабля: tinyproxy полез в Telegram по IPv6 (первая AAAA-запись) и молча висел, хотя
+`curl` с того же хоста отвечал 302. Помог `Bind 82.148.245.97` в конфиге — он же
+фиксирует исходящий интерфейс.
+
+Проверка тем же кодом, что у провайдера (axios + HttpsProxyAgent из контейнера Kuma):
+`getMe: true UptimeUbitek_bot`, `sendMessage: true` — сообщение пришло в чат
+151112153.
+
 
 
