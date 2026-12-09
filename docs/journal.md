@@ -1900,5 +1900,34 @@ allowed for this relay account` для остальных, а почта сам�
 дал `SPF pass`, `DKIM pass`, `iprev pass`, HELO `cp.aplicon.ru`, source
 `82.148.245.97`. Отправка на `mx.yandex.ru` — `250 2.0.0 Ok: queued`.
 
+## Релей без ящика на чужом домене
+
+`labpechatey.ru` — не наш домен, и отправлять от его имени мы не должны. Первый вариант
+релея был именно таким: ящик `relay@labpechatey.ru`, AUTH на 587. Работало, но
+привязывало наши исходящие (и алерты) к чужому домену — у клиента домен может уехать
+или ящик удалят, и почта встанет.
+
+Перевели на **доверие по IP**: наш VPS `135.106.219.145` добавлен в `hostlist
+relay_from_hosts`, `smtp_routes` в poste стал `*:mail.labpechatey.ru;587` без логина
+и пароля, ящик `relay@labpechatey.ru` удалён. Отправлять при этом можно только от
+доменов из allowlist'а (`send2me.ru`, `miroshnichenko.me`) — правило то же, но
+условие теперь по `$sender_host_address`, а не по `$authenticated_id`.
+
+Что вылезло сразу же: без AUTH перестали действовать HELO-проверки Hestia
+(`drop !authenticated = *`), и nodemailer из Uptime Kuma получал
+`550 HELO contains an IP address and does not match PTR: [127.0.0.1]` — письма-алерты
+не уходили. Для доверенного адреса эти два `drop` отключены
+(`hosts = !+relay_from_hosts`); отправка poste (`mail.send2me.ru`) под них и так не
+попадала — HELO совпадал с PTR.
+
+Проверка после смены: poste → Exim (`P=esmtps`, без AUTH) → `mx.yandex.ru`
+`250 2.0.0 Ok: queued`; nodemailer из контейнера Kuma → `250 OK`, письмо от
+`kuma@send2me.ru` ушло на gmail через `gmail-smtp-in.l.google.com`.
+
+Осталась одна зависимость от чужого имени: адрес релея — `mail.labpechatey.ru`
+(так называется хост в панели и на его сертификат мы опираемся при STARTTLS).
+Если клиентский домен уйдёт, понадобится своё имя (`relay.send2me.ru` или подобное)
+и отдельный сертификат на боксе.
+
 
 
