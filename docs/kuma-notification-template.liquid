@@ -1,0 +1,17 @@
+{{ name }} — {{ status }}
+{% if hostnameOrURL and monitorJSON.type != "push" %}{{ hostnameOrURL }}
+{% endif %}{% if heartbeatJSON.status == 0 %}{% if heartbeatJSON.important == false or heartbeatJSON.important == 0 %}Всё ещё недоступно
+{% endif %}{% endif %}
+{% capture pfx %}[{{ name }}] [{{ status }}] {% endcapture %}{% assign m = msg | remove_first: pfx %}{% if m contains "Child monitors down: " %}{% assign rest = m | remove_first: "Child monitors down: " %}{% assign chunks = rest | split: "; pending: " %}{% assign downs = chunks[0] | split: ", " %}Не отвечают ({{ downs.size }}):
+{% for node in downs %} • {{ node }}
+{% endfor %}{% if chunks.size > 1 %}{% assign waiting = chunks[1] | split: ", " %}Проверяются:
+{% for node in waiting %} • {{ node }}
+{% endfor %}{% endif %}{% elsif m contains "Pending child monitors: " %}{% assign waiting = m | remove_first: "Pending child monitors: " | split: ", " %}Проверяются:
+{% for node in waiting %} • {{ node }}
+{% endfor %}{% elsif m == "All children up and running" %}Все узлы отвечают
+{% elsif m == "Group empty" %}В группе нет мониторов
+{% else %}{{ m }}
+{% endif %}
+{% if heartbeatJSON.lastDownTime or heartbeatJSON.localDateTime %}{% if heartbeatJSON.lastDownTime %}{% assign t1 = heartbeatJSON.time | date: "%s" | plus: 0 %}{% assign t0 = heartbeatJSON.lastDownTime | date: "%s" | plus: 0 %}{% assign mins = t1 | minus: t0 | divided_by: 60, true %}Простой: {% if mins < 1 %}меньше минуты{% elsif mins < 60 %}{{ mins }} мин{% else %}{% assign h = mins | divided_by: 60, true %}{% assign mm = mins | modulo: 60 %}{{ h }} ч {{ mm }} мин{% endif %}
+{% endif %}{% if heartbeatJSON.localDateTime %}{{ heartbeatJSON.localDateTime | date: "%d.%m.%Y %H:%M" }}
+{% endif %}{% endif %}

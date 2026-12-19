@@ -1961,3 +1961,41 @@ relay_from_hosts`, `smtp_routes` в poste стал `*:mail.labpechatey.ru;587` �
 
 
 
+
+### 19.12.2026: шаблон уведомлений Kuma — один на все каналы, без дублей
+
+После аварии ВАТС (503 на `/api/health/recordings`) в почту пришли три письма, и они были
+некрасивые и с расхождениями: gmail-канал («Почта») начинал тему с «🔴 Down ВАТС…», тело
+дублировало имя и статус (`[ВАТС: запись разговоров (S3)] [🔴 Down] Request failed…`), а
+канал `imiron.ru@ya.ru` вообще шёл без `customBody` — дефолтным текстом Kuma
+(`[… ] […] … Time (Asia/Yekaterinburg): …`). Причина расхождения: правку темы/тела
+раньше применили к MAX, почте и Telegram, а ya.ru-канал завели позже с пустым телом.
+
+Почему в теле был дубль: Kuma передаёт провайдеру `msg` уже с префиксом
+`[${name}] [${status}] ${text}` (`server/model/monitor.js`, `sendNotification`). Шаблон,
+который печатает `{{ msg }}` как есть, показывает имя и статус второй раз. Лечится снятием
+префикса до разбора групп:
+
+```liquid
+{% capture pfx %}[{{ name }}] [{{ status }}] {% endcapture %}
+{% assign m = msg | remove_first: pfx %}
+```
+
+Заодно три грабли, найденные рендером в контейнере (`new NotificationProvider().renderTemplate`
+— в liquidjs 2.6+ это `await`):
+
+- группы: `hostnameOrURL === undefined` (у `extractAddress` ветка default возвращает undefined);
+  условие `{% if hostnameOrURL != "" %}` для undefined **истинно** — печаталась лишняя пустая
+  строка. Правильно `{% if hostnameOrURL %}`;
+- push-мониторы: `extractAddress` возвращает строку `Heartbeat` — печаталась как адрес.
+  Скрывать: `{% if hostnameOrURL and monitorJSON.type != "push" %}`;
+- в разборе `Child monitors down: a, b` префикс `[name] [status] ` оставался в первом узле
+  (`• [send2me.ru] [🔴 Down] mail SMTP 25`) — та же причина, если снимать префикс только в ветке
+  обычного сообщения.
+
+Решение: один шаблон на все 4 канала (`maxTemplate`, `customBody` ×2, `telegramTemplate`),
+тема письма — `{{ name }} — {{ status }}`. Шаблон лежит здесь: `docs/kuma-notification-template.liquid`.
+Проверка — рендером на 10 кейсах (down/up/повтор important=false/port/push/группа с pending/
+группа up/up>1h/empty/test) и живой отправкой `Notification.init(); await Notification.send(cfg, …)`
+в контейнере (оба SMTP-канала ответили `Sent Successfully.`). Правит конфиг `notification.config`
+в `kuma.db` при остановленном контейнере; Kuma читает конфиг в момент отправки.
